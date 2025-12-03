@@ -137,3 +137,12 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+# Auto-Rota specific
+uploads/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+postgres_data/
+redis_data/
+.vercel

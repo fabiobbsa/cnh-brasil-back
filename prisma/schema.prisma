@@ -1,0 +1,630 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ================================
+// ENUMS
+// ================================
+
+enum UserRole {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum CredentialsStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum LessonStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  PIX
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+}
+
+enum RenachStatus {
+  PENDING
+  SENT
+  REGISTERED
+  REJECTED
+  ERROR
+}
+
+enum NotificationChannel {
+  PUSH
+  EMAIL
+  SMS
+  IN_APP
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  AUDIO
+  LOCATION
+  SYSTEM
+}
+
+// ================================
+// MODELS
+// ================================
+
+model User {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  // Authentication
+  email        String  @unique
+  passwordHash String  @map("password_hash")
+  phone        String  @unique
+  
+  // Profile
+  fullName    String   @map("full_name")
+  cpf         String   @unique
+  dateOfBirth DateTime @map("date_of_birth")
+  avatarUrl   String?  @map("avatar_url")
+  
+  // Role
+  role UserRole @default(STUDENT)
+  
+  // Status
+  emailVerified Boolean @default(false) @map("email_verified")
+  phoneVerified Boolean @default(false) @map("phone_verified")
+  isActive      Boolean @default(true) @map("is_active")
+  isBlocked     Boolean @default(false) @map("is_blocked")
+  
+  // Address
+  addressStreet        String?  @map("address_street")
+  addressNumber        String?  @map("address_number")
+  addressComplement    String?  @map("address_complement")
+  addressNeighborhood  String?  @map("address_neighborhood")
+  addressCity          String?  @map("address_city")
+  addressState         String?  @map("address_state")
+  addressZipcode       String?  @map("address_zipcode")
+  
+  // Geolocation
+  latitude  Decimal? @db.Decimal(10, 8)
+  longitude Decimal? @db.Decimal(11, 8)
+  
+  lastLoginAt DateTime? @map("last_login_at")
+
+  // Relations
+  instructor        Instructor?
+  studentLessons    Lesson[]         @relation("StudentLessons")
+  reviews           Review[]
+  renachRecords     RenachRecord[]
+  sentMessages      Message[]        @relation("SentMessages")
+  receivedMessages  Message[]        @relation("ReceivedMessages")
+  notifications     Notification[]
+  favorites         Favorite[]
+  cancelledLessons  Lesson[]         @relation("CancelledBy")
+  adminLogs         AdminLog[]
+
+  @@index([email])
+  @@index([cpf])
+  @@index([role])
+  @@index([latitude, longitude])
+  @@map("users")
+}
+
+model Instructor {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  userId String @unique @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Professional Info
+  professionalName String? @map("professional_name")
+  bio              String?
+  experienceYears  Int     @map("experience_years")
+
+  // Pricing
+  pricePerHour          Decimal @map("price_per_hour") @db.Decimal(10, 2)
+  acceptsPaymentMethods Json    @default("[\"PIX\", \"CREDIT_CARD\", \"DEBIT_CARD\"]") @map("accepts_payment_methods")
+
+  // Availability
+  workingDays       Json @default("[\"MONDAY\",\"TUESDAY\",\"WEDNESDAY\",\"THURSDAY\",\"FRIDAY\",\"SATURDAY\"]") @map("working_days")
+  workingHoursStart DateTime @default(dbgenerated("'08:00:00'::time")) @map("working_hours_start") @db.Time()
+  workingHoursEnd   DateTime @default(dbgenerated("'18:00:00'::time")) @map("working_hours_end") @db.Time()
+
+  // Statistics
+  totalLessonsGiven Int     @default(0) @map("total_lessons_given")
+  totalStudents     Int     @default(0) @map("total_students")
+  averageRating     Decimal @default(0.00) @map("average_rating") @db.Decimal(3, 2)
+  totalReviews      Int     @default(0) @map("total_reviews")
+
+  // Verification
+  isVerified Boolean   @default(false) @map("is_verified")
+  verifiedAt DateTime? @map("verified_at")
+
+  // Status
+  isAcceptingStudents Boolean @default(true) @map("is_accepting_students")
+  isAvailable         Boolean @default(true) @map("is_available")
+
+  // Preferences
+  maxDistanceKm         Int  @default(20) @map("max_distance_km")
+  preferredStudentAgeMin Int? @map("preferred_student_age_min")
+  preferredStudentAgeMax Int? @map("preferred_student_age_max")
+
+  // Relations
+  credentials      InstructorCredential?
+  categories       InstructorCategory[]
+  availability     InstructorAvailability[]
+  lessons          Lesson[]
+  reviews          Review[]
+  renachRecords    RenachRecord[]
+  favoritedBy      Favorite[]
+
+  @@index([userId])
+  @@index([averageRating(sort: Desc)])
+  @@index([pricePerHour])
+  @@index([isVerified])
+  @@map("instructors")
+}
+
+model InstructorCredential {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  instructorId String     @unique @map("instructor_id")
+  instructor   Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  // CNH
+  cnhNumber          String   @unique @map("cnh_number")
+  cnhCategory        String   @map("cnh_category")
+  cnhExpiryDate      DateTime @map("cnh_expiry_date")
+  cnhDocumentUrl     String?  @map("cnh_document_url")
+  cnhVerified        Boolean  @default(false) @map("cnh_verified")
+
+  // Detran Credential
+  detranCredentialNumber      String   @unique @map("detran_credential_number")
+  detranCredentialExpiry      DateTime @map("detran_credential_expiry")
+  detranCredentialDocumentUrl String?  @map("detran_credential_document_url")
+  detranVerified              Boolean  @default(false) @map("detran_verified")
+
+  // Formation Course
+  formationCourseCertificate   String?  @map("formation_course_certificate")
+  formationCourseDate          DateTime? @map("formation_course_date")
+  formationCourseInstitution   String?  @map("formation_course_institution")
+  formationCourseDocumentUrl   String?  @map("formation_course_document_url")
+
+  // Criminal Record
+  criminalRecordClear       Boolean   @default(false) @map("criminal_record_clear")
+  criminalRecordDate        DateTime? @map("criminal_record_date")
+  criminalRecordDocumentUrl String?   @map("criminal_record_document_url")
+
+  // Status
+  credentialsStatus CredentialsStatus @default(PENDING) @map("credentials_status")
+
+  // Admin Notes
+  adminNotes      String? @map("admin_notes")
+  rejectionReason String? @map("rejection_reason")
+
+  // Timestamps
+  submittedAt DateTime? @map("submitted_at")
+  reviewedAt  DateTime? @map("reviewed_at")
+  approvedAt  DateTime? @map("approved_at")
+  expiresAt   DateTime? @map("expires_at")
+
+  @@index([instructorId])
+  @@index([credentialsStatus])
+  @@index([detranCredentialExpiry])
+  @@map("instructor_credentials")
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  code         String  @unique
+  name         String
+  description  String?
+  vehicleType  String? @map("vehicle_type")
+  isActive     Boolean @default(true) @map("is_active")
+  displayOrder Int     @default(0) @map("display_order")
+
+  // Relations
+  instructors InstructorCategory[]
+  lessons     Lesson[]
+
+  @@map("categories")
+}
+
+model InstructorCategory {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  instructorId String     @map("instructor_id")
+  instructor   Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  categoryId String   @map("category_id")
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  isPrimary Boolean @default(false) @map("is_primary")
+
+  @@unique([instructorId, categoryId])
+  @@index([instructorId])
+  @@index([categoryId])
+  @@map("instructor_categories")
+}
+
+model InstructorAvailability {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  instructorId String     @map("instructor_id")
+  instructor   Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  // Date & Time
+  date      DateTime @db.Date
+  startTime DateTime @map("start_time") @db.Time()
+  endTime   DateTime @map("end_time") @db.Time()
+
+  // Status
+  isAvailable Boolean @default(true) @map("is_available")
+  isBlocked   Boolean @default(false) @map("is_blocked")
+  blockReason String? @map("block_reason")
+
+  // Recurrence
+  isRecurring        Boolean  @default(false) @map("is_recurring")
+  recurrencePattern  String?  @map("recurrence_pattern")
+  recurrenceEndDate  DateTime? @map("recurrence_end_date") @db.Date
+
+  @@unique([instructorId, date, startTime])
+  @@index([instructorId, date])
+  @@index([date, startTime, endTime])
+  @@map("instructor_availability")
+}
+
+model Lesson {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  // Relations
+  instructorId String     @map("instructor_id")
+  instructor   Instructor @relation(fields: [instructorId], references: [id])
+
+  studentId String @map("student_id")
+  student   User   @relation("StudentLessons", fields: [studentId], references: [id])
+
+  categoryId String   @map("category_id")
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  // Schedule
+  scheduledDate      DateTime @map("scheduled_date") @db.Date
+  scheduledStartTime DateTime @map("scheduled_start_time") @db.Time()
+  scheduledEndTime   DateTime @map("scheduled_end_time") @db.Time()
+  durationHours      Decimal  @map("duration_hours") @db.Decimal(3, 2)
+
+  // Location
+  pickupLocation  String  @map("pickup_location")
+  pickupLatitude  Decimal? @map("pickup_latitude") @db.Decimal(10, 8)
+  pickupLongitude Decimal? @map("pickup_longitude") @db.Decimal(11, 8)
+
+  // Status
+  status LessonStatus @default(PENDING)
+
+  // Pricing
+  priceAgreed       Decimal @map("price_agreed") @db.Decimal(10, 2)
+  platformFee       Decimal @default(0.00) @map("platform_fee") @db.Decimal(10, 2)
+  instructorEarning Decimal? @map("instructor_earning") @db.Decimal(10, 2)
+
+  // Actual Lesson
+  actualStartTime    DateTime? @map("actual_start_time")
+  actualEndTime      DateTime? @map("actual_end_time")
+  actualDurationHours Decimal?  @map("actual_duration_hours") @db.Decimal(3, 2)
+
+  // Notes
+  instructorNotes       String? @map("instructor_notes")
+  studentProgressNotes  String? @map("student_progress_notes")
+  skillsPracticed       Json?   @map("skills_practiced")
+
+  // Cancellation
+  cancelledById      String?   @map("cancelled_by_id")
+  cancelledBy        User?     @relation("CancelledBy", fields: [cancelledById], references: [id])
+  cancelledAt        DateTime? @map("cancelled_at")
+  cancellationReason String?   @map("cancellation_reason")
+  cancellationFee    Decimal   @default(0.00) @map("cancellation_fee") @db.Decimal(10, 2)
+
+  // Renach Integration
+  renachRegistered        Boolean   @default(false) @map("renach_registered")
+  renachRegistrationDate  DateTime? @map("renach_registration_date")
+
+  // Relations
+  payment      Payment?
+  review       Review?
+  renachRecord RenachRecord?
+  messages     Message[]
+
+  @@index([instructorId])
+  @@index([studentId])
+  @@index([scheduledDate])
+  @@index([status])
+  @@index([scheduledDate, instructorId])
+  @@map("lessons")
+}
+
+model Payment {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  lessonId String @unique @map("lesson_id")
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  // Amounts
+  amount           Decimal @db.Decimal(10, 2)
+  platformFee      Decimal @map("platform_fee") @db.Decimal(10, 2)
+  instructorAmount Decimal @map("instructor_amount") @db.Decimal(10, 2)
+
+  // Payment Method
+  paymentMethod PaymentMethod @map("payment_method")
+
+  // Status
+  status PaymentStatus @default(PENDING)
+
+  // Gateway
+  gateway              String? @map("gateway")
+  gatewayTransactionId String? @unique @map("gateway_transaction_id")
+  gatewayResponse      Json?   @map("gateway_response")
+
+  // PIX
+  pixQrCode     String? @map("pix_qr_code")
+  pixQrCodeUrl  String? @map("pix_qr_code_url")
+  pixCopyPaste  String? @map("pix_copy_paste")
+
+  // Dates
+  paidAt     DateTime? @map("paid_at")
+  refundedAt DateTime? @map("refunded_at")
+  expiresAt  DateTime? @map("expires_at")
+
+  // Transfer to Instructor
+  transferredToInstructor Boolean   @default(false) @map("transferred_to_instructor")
+  transferDate            DateTime? @map("transfer_date")
+  transferTransactionId   String?   @map("transfer_transaction_id")
+
+  @@index([lessonId])
+  @@index([status])
+  @@index([gatewayTransactionId])
+  @@map("payments")
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  lessonId String @unique @map("lesson_id")
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  instructorId String     @map("instructor_id")
+  instructor   Instructor @relation(fields: [instructorId], references: [id])
+
+  studentId String @map("student_id")
+  student   User   @relation(fields: [studentId], references: [id])
+
+  // Rating
+  rating  Int
+  comment String?
+
+  // Specific Ratings
+  punctualityRating      Int? @map("punctuality_rating")
+  teachingQualityRating  Int? @map("teaching_quality_rating")
+  patienceRating         Int? @map("patience_rating")
+  vehicleConditionRating Int? @map("vehicle_condition_rating")
+
+  // Control
+  isPublic      Boolean @default(true) @map("is_public")
+  isVerified    Boolean @default(true) @map("is_verified")
+  isFlagged     Boolean @default(false) @map("is_flagged")
+  flaggedReason String? @map("flagged_reason")
+
+  // Instructor Response
+  instructorResponse    String?   @map("instructor_response")
+  instructorRespondedAt DateTime? @map("instructor_responded_at")
+
+  @@index([instructorId])
+  @@index([studentId])
+  @@index([rating(sort: Desc)])
+  @@index([isPublic, instructorId])
+  @@map("reviews")
+}
+
+model RenachRecord {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  lessonId String @unique @map("lesson_id")
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  instructorId String     @map("instructor_id")
+  instructor   Instructor @relation(fields: [instructorId], references: [id])
+
+  studentId String @map("student_id")
+  student   User   @relation(fields: [studentId], references: [id])
+
+  // Renach Data
+  renachProtocol String?       @unique @map("renach_protocol")
+  renachStatus   RenachStatus  @default(PENDING) @map("renach_status")
+
+  // Sent Data
+  studentCpf          String  @map("student_cpf")
+  studentRenachNumber String? @map("student_renach_number")
+  lessonDate          DateTime @map("lesson_date") @db.Date
+  lessonDuration      Decimal @map("lesson_duration") @db.Decimal(3, 2)
+  categoryCode        String  @map("category_code")
+
+  // Response
+  renachResponse     Json?   @map("renach_response")
+  renachErrorMessage String? @map("renach_error_message")
+
+  // Retry Logic
+  attempts      Int       @default(0)
+  lastAttemptAt DateTime? @map("last_attempt_at")
+  maxAttempts   Int       @default(3) @map("max_attempts")
+
+  // Timestamps
+  sentAt       DateTime? @map("sent_at")
+  registeredAt DateTime? @map("registered_at")
+
+  @@index([lessonId])
+  @@index([renachStatus])
+  @@index([renachProtocol])
+  @@map("renach_records")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Content
+  type    String
+  title   String
+  message String
+
+  // Action
+  actionUrl   String? @map("action_url")
+  actionLabel String? @map("action_label")
+
+  // Channel
+  channel NotificationChannel
+
+  // Status
+  isRead Boolean   @default(false) @map("is_read")
+  readAt DateTime? @map("read_at")
+
+  // Delivery
+  sent           Boolean   @default(false)
+  sentAt         DateTime? @map("sent_at")
+  deliveryStatus String?   @map("delivery_status")
+
+  // Metadata
+  metadata Json?
+
+  @@index([userId])
+  @@index([userId, isRead])
+  @@index([type])
+  @@map("notifications")
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  senderId String @map("sender_id")
+  sender   User   @relation("SentMessages", fields: [senderId], references: [id])
+
+  recipientId String @map("recipient_id")
+  recipient   User   @relation("ReceivedMessages", fields: [recipientId], references: [id])
+
+  lessonId String? @map("lesson_id")
+  lesson   Lesson? @relation(fields: [lessonId], references: [id])
+
+  // Message
+  content     String
+  messageType MessageType @default(TEXT) @map("message_type")
+
+  // Attachment
+  attachmentUrl  String? @map("attachment_url")
+  attachmentType String? @map("attachment_type")
+  attachmentSize Int?    @map("attachment_size")
+
+  // Status
+  isRead               Boolean @default(false) @map("is_read")
+  readAt               DateTime? @map("read_at")
+  isDeletedBySender    Boolean @default(false) @map("is_deleted_by_sender")
+  isDeletedByRecipient Boolean @default(false) @map("is_deleted_by_recipient")
+
+  @@index([senderId])
+  @@index([recipientId])
+  @@index([senderId, recipientId, createdAt(sort: Desc)])
+  @@index([recipientId, isRead])
+  @@map("messages")
+}
+
+model Favorite {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  studentId String @map("student_id")
+  student   User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  instructorId String     @map("instructor_id")
+  instructor   Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, instructorId])
+  @@index([studentId])
+  @@index([instructorId])
+  @@map("favorites")
+}
+
+model AdminLog {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  adminUserId String @map("admin_user_id")
+  adminUser   User   @relation(fields: [adminUserId], references: [id])
+
+  // Action
+  action     String
+  entityType String @map("entity_type")
+  entityId   String @map("entity_id")
+
+  // Details
+  description String?
+  oldValue    Json?   @map("old_value")
+  newValue    Json?   @map("new_value")
+
+  // Context
+  ipAddress String? @map("ip_address")
+  userAgent String? @map("user_agent")
+
+  @@index([adminUserId])
+  @@index([entityType, entityId])
+  @@index([createdAt(sort: Desc)])
+  @@map("admin_logs")
+}
